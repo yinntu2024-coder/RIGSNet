@@ -93,7 +93,8 @@ def latex():
            r"at most 0.08~m in ADE; $R=2$~nmi was retained. Baselines are reported in the main tables at "
            r"their published learning rate (\textsuperscript{$\dagger$}); the other rows retrain them on the "
            r"RIGS-Net learning-rate grid with all other settings unchanged; (d) gives DGCN-Transformer the "
-           r"constant-velocity offset output selected for RIGS-Net. -- : not run.}",
+           r"constant-velocity offset output selected for RIGS-Net. \revnew{Rows (a)--(b) were run with the original node-message "
+           r"interaction module, before the refinements of Section~\ref{sec:impl} were fixed (see text).} -- : not run.}",
            r"\label{tab:tuning_sensitivity}", r"\footnotesize", r"\setlength{\tabcolsep}{5pt}",
            r"\begin{tabular}{lcccccc}", r"\toprule",
            r"& \multicolumn{2}{c}{RWA} & \multicolumn{2}{c}{ESB} & \multicolumn{2}{c}{KIB} \\",
