@@ -18,6 +18,7 @@ Settings that the available descriptions do not fix are listed in the manuscript
   attention (FFT branch inside each block), multi-resolution supervision (fine + coarse position bins)
   and a physics-informed consistency term between the predicted displacement and the predicted
   speed/course. Autoregressive decoding with the arg-max class (single output).
+  The wave-aware component of the original model is not used (no wave data in this setting).
 """
 from __future__ import annotations
 

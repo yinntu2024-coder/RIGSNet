@@ -112,9 +112,10 @@ The scripts read the run directories and print the LaTeX rows used in the manusc
 | Social-STGCNN | ported from https://github.com/abduallahmohamed/Social-STGCNN |
 | MRGTraj | ported from https://github.com/wisionpeng/MRGTraj |
 | MSTFormer | official modules from https://github.com/simple316/MSTFormer |
-| STMGCN, G-STGAN, DGCN-Transformer, AISFormer | implemented from the published descriptions (no code released) |
+| STMGCN, G-STGAN, DGCN-Transformer | implemented from the published descriptions (no code released) |
+| AISFormer | prior work of two of the present authors; implemented from its published description within the shared pipeline (same inputs and evaluation code as the other methods), without the wave-aware component (no wave data in this setting) |
 
-All deviations from the original settings (units, batching, numerical safeguards, early stopping, and the omission of the Transformer component of G-STGAN's spatial encoder) are listed in the docstrings of `rigs/official.py`, `rigs/paperimpl.py`, `rigs/mstformer_official.py` and in the baseline table of the manuscript.
+All deviations from the original settings (units, batching, numerical safeguards, early stopping, the omission of the Transformer component of G-STGAN's spatial encoder, and the omission of AISFormer's wave-aware component) are listed in the docstrings of `rigs/official.py`, `rigs/paperimpl.py`, `rigs/mstformer_official.py` and in the baseline table of the manuscript.
 
 ## License
 
