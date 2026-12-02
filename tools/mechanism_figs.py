@@ -183,7 +183,7 @@ def fig_graph(runs, out, case):
         u = unit(vel[j])
         ax.arrow(*(p[j] - c), *(u * 250), head_width=90, color="k")
         ax.text(*(p[j] - c + 120), f"V{j + 1}", fontsize=8)
-        if j != recv:
+        if j != recv and A[-1, recv, j] > 1e-6:                                 # no arrow for zero weight (outside radius)
             ax.annotate("", xy=(0, 0), xytext=p[j] - c,
                         arrowprops=dict(arrowstyle="->", color="#e15759", lw=0.5 + 8 * A[-1, recv, j]))
             if j in top3:                                                       # numbers only for the 3 largest A (all in panel b)
@@ -194,8 +194,12 @@ def fig_graph(runs, out, case):
     others = [j for j in range(M) if j != recv]
     ax.scatter(d[recv, others] / 1000, prox[recv, others], marker="o", label="proximity weight (inverse distance)")
     ax.scatter(d[recv, others] / 1000, A[-1, recv, others], marker="^", label=r"learned $A^{T_o}_{ij}$")
-    for j in others:
-        ax.text(d[recv, j] / 1000 * 1.05, A[-1, recv, j], f"V{j + 1}", fontsize=6)
+    for j in others:                                                              # label only senders with A > 0
+        if A[-1, recv, j] > 1e-6:
+            ax.text(d[recv, j] / 1000 * 1.05, A[-1, recv, j], f"V{j + 1}", fontsize=6)
+    far = [j for j in others if A[-1, recv, j] <= 1e-6]
+    if far:
+        ax.text(d[recv, far].min() / 1000, 0.006, f"{len(far)} senders beyond the 2 nmi radius: $A=0$", fontsize=6.5)
     ax.set_xscale("log"); ax.set_xlabel("Distance to receiver (km)"); ax.set_ylabel("Normalized edge weight")
     ax.set_title(f"(b) all {len(others)} senders of the scene", fontsize=9); ax.legend(fontsize=7)
     fig.tight_layout(); fig.savefig(os.path.join(out, "proximity_risk_graph.pdf"), bbox_inches="tight"); plt.close(fig)
