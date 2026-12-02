@@ -100,7 +100,7 @@ The scripts read the run directories and print the LaTeX rows used in the manusc
 | `tools/qsd_strata.py` | QSD analysis stratified by encounter closeness |
 | `tools/val_strata.py`, `tools/test_strata_seeds.py`, `tools/test_strata_tex.py` | interaction effect by encounter closeness |
 | `tools/tuning_table.py` | validation sensitivity of the tuned settings |
-| `tools/mechanism_figs.py`, `tools/result_figs.py` | mechanism and qualitative figures |
+| `tools/mechanism_figs.py`, `tools/result_figs.py` | mechanism and qualitative figures (Figs. 6, 7, 10 on an OpenStreetMap background via `tools/basemap.py`; tiles are downloaded once and cached in `results/plot_data/tiles`, map data © OpenStreetMap contributors) |
 | `tools/dma_grid_survey.py` | encounter-density survey used to select the regions |
 
 `results/` contains the outputs reported in the manuscript.

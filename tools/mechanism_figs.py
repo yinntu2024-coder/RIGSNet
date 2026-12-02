@@ -41,6 +41,8 @@ from rigs.experiment import build_model  # noqa: E402
 KN = 0.514444
 _spec = importlib.util.spec_from_file_location("make_tables", os.path.join(os.path.dirname(__file__), "make_tables.py"))
 make_tables = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(make_tables)
+_bspec = importlib.util.spec_from_file_location("basemap", os.path.join(os.path.dirname(__file__), "basemap.py"))
+BM = importlib.util.module_from_spec(_bspec); _bspec.loader.exec_module(BM)   # OSM background for safe_reg
 
 
 def scenes(ds):
@@ -239,31 +241,36 @@ def fig_safe(runs, out, case):
     for lab, p in preds.items():
         ratios[lab] = gt_ratio(p, h, L, B)[a, b_]
     tstar = int(np.argmin(ratios["ground truth"]))
-    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10.4, 4.6), gridspec_kw=dict(width_ratios=[1.5, 1]))
+    meta = json.load(open(os.path.join(DATA_ROOT, ds, "meta.json")))
+    ll = lambda xy: BM.to_lonlat(xy, meta).T                                     # noqa: E731
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(11.6, 5.2), gridspec_kw=dict(width_ratios=[1.25, 1]))
     styles = {list(preds)[0]: ("#4e79a7", "--"), list(preds)[1]: ("#e15759", "--")}
+    pts = np.vstack([h[[a, b_], :, :2].reshape(-1, 2), g[[a, b_]].reshape(-1, 2)] +
+                    [p[[a, b_]].reshape(-1, 2) for p in preds.values()])
+    lo, hi = pts.min(0), pts.max(0); c, half = (lo + hi) / 2, max((hi - lo).max() / 2, 3 * L[a]) * 1.15
+    zoom = BM.geo_axes(ax, meta, c, half, fontsize=9)
     for k, (col, role) in enumerate(((a, "receiver"), (b_, "sender"))):
-        ax.plot(*(h[col, :, :2] - o).T, "k-", lw=2, label="observed" if k == 0 else None)
-        ax.plot(*(np.vstack([h[col, -1:, :2], g[col]]) - o).T, "k:", lw=2, label="ground truth" if k == 0 else None)
+        ax.plot(*ll(h[col, :, :2]), "k-", lw=2, label="observed" if k == 0 else None, zorder=4)
+        ax.plot(*ll(np.vstack([h[col, -1:, :2], g[col]])), "k:", lw=2.2, label="ground truth" if k == 0 else None,
+                zorder=5)
         for lab, p in preds.items():
-            ax.plot(*(np.vstack([h[col, -1:, :2], p[col]]) - o).T, styles[lab][1], color=styles[lab][0], lw=1.6,
-                    label=lab if k == 0 else None)
-        ax.text(*(h[col, 0, :2] - o), f"V{col + 1} ({role})", fontsize=8)
+            ax.plot(*ll(np.vstack([h[col, -1:, :2], p[col]])), styles[lab][1], color=styles[lab][0], lw=1.8,
+                    label=lab if k == 0 else None, zorder=3)
+        ax.text(*ll(h[col, 2, :2]), f"V{col + 1} ({role}) ", fontsize=9, zorder=6, clip_on=True, ha="right",
+                va="top" if k == 0 else "bottom", bbox=dict(fc="white", ec="none", alpha=0.7, pad=1))
     for j in range(len(h)):
         if j not in (a, b_):
-            ax.plot(*(np.vstack([h[j, :, :2], g[j]]) - o).T, "-", color="0.75", lw=1)
+            ax.plot(*ll(np.vstack([h[j, :, :2], g[j]])), "-", color="0.45", lw=1, zorder=2)
     for lab, p, col in [("ground truth", g, "k")] + [(lab, p, styles[lab][0]) for lab, p in preds.items()]:
         prev = p[a, tstar - 1] if tstar > 0 else h[a, -1, :2]
         fwd = unit(p[a, tstar] - prev) if np.linalg.norm(p[a, tstar] - prev) > 1e-3 else unit(h[a, -1, 2:])
         bd = qsd_boundary(p[a, tstar], fwd, L[a], B[a])
-        ax.plot(*(bd - o).T, "-", color=col, lw=0.8, alpha=0.7)
-        ax.plot(*(p[b_, tstar] - o), "o", color=col, ms=4)
-    pts = np.vstack([h[[a, b_], :, :2].reshape(-1, 2), g[[a, b_]].reshape(-1, 2)] +
-                    [p[[a, b_]].reshape(-1, 2) for p in preds.values()]) - o
-    lo, hi = pts.min(0), pts.max(0); c, half = (lo + hi) / 2, max((hi - lo).max() / 2, 3 * L[a]) * 1.15
-    ax.set_xlim(c[0] - half, c[0] + half); ax.set_ylim(c[1] - half, c[1] + half)
-    ax.set_aspect("equal", adjustable="box"); ax.set_xlabel("East (m)"); ax.set_ylabel("North (m)")
-    ax.set_title(f"{ds}: receiver V{a + 1}, sender V{b_ + 1}; QSD of V{a + 1} at t = {(tstar + 1) * 5} s", fontsize=9)
-    ax.legend(fontsize=7, loc="best")
+        ax.plot(*ll(bd), "-", color=col, lw=1.0, alpha=0.8, zorder=4)
+        ax.plot(*ll(p[b_, tstar]), "o", color=col, ms=4.5, zorder=6)
+    ax.set_title(f"{ds}: receiver V{a + 1}, sender V{b_ + 1}; QSD of V{a + 1} at t = {(tstar + 1) * 5} s", fontsize=10)
+    ax.legend(fontsize=7.5, loc="best", framealpha=0.9)
+    ax.text(0.01, 0.01, "Map data © OpenStreetMap contributors", transform=ax.transAxes, fontsize=6.5,
+            va="bottom", ha="left", bbox=dict(fc="white", ec="none", alpha=0.7, pad=1), zorder=7)
     tt = np.arange(1, g.shape[1] + 1) * 5.0
     ax2.plot(tt, ratios["ground truth"], "k:", lw=2, label="ground truth")
     for lab in preds:
@@ -271,11 +278,13 @@ def fig_safe(runs, out, case):
     ax2.axhline(1.0, color="0.4", lw=0.8); ax2.text(tt[0], 1.02, "QSD boundary", fontsize=7, color="0.4", va="bottom")
     ax2.set_xlabel("prediction time (s)"); ax2.set_ylabel(f"$d / d^{{\\mathrm{{safe}}}}$ (receiver V{a + 1})")
     ax2.set_title("separation relative to the receiver's QSD", fontsize=9); ax2.legend(fontsize=7, loc="best")
-    fig.tight_layout(); fig.savefig(os.path.join(out, "safe_reg.pdf"), bbox_inches="tight"); plt.close(fig)
+    ax2.tick_params(labelsize=9)
+    fig.tight_layout(); fig.savefig(os.path.join(out, "safe_reg.pdf"), bbox_inches="tight", dpi=300)
+    fig.savefig(os.path.join(out, "safe_reg.png"), bbox_inches="tight", dpi=110); plt.close(fig)
     np.savetxt("results/plot_data/safe_reg_ratio.csv",
                np.column_stack([np.arange(1, g.shape[1] + 1) * 5.0] + [ratios[k] for k in ratios]), delimiter=",",
                header="t_s," + ",".join(k.replace(",", ";") for k in ratios), comments="")
-    return dict(case, lam=lam, t_star_s=(tstar + 1) * 5, L_recv=float(L[a]), B_recv=float(B[a]),
+    return dict(case, lam=lam, osm_zoom=zoom, t_star_s=(tstar + 1) * 5, L_recv=float(L[a]), B_recv=float(B[a]),
                 min_ratio={k: round(float(v.min()), 3) for k, v in ratios.items()},
                 ade_pair={k: round(float(np.linalg.norm(p[[a, b_]] - g[[a, b_]], axis=-1).mean()), 2) for k, p in preds.items()})
 

@@ -11,6 +11,7 @@ Case selection never looks at any model prediction (ground truth / observations 
 Predictions: deterministic models -> test_dump.npz; stochastic baselines -> test_mean_dump.npz (predictive mean,
 the K = 1 output of the tables). RIGS-Net full = validation-selected lambda (results/lambda_selected.json).
 Plotted values -> results/plot_data/{traj_compare,ablation_vis}.csv.
+traj_compare is drawn in lon/lat on an OpenStreetMap background (tools/basemap.py; cite OSM in the caption).
 
     python tools/result_figs.py --out results/figures_res
 """
@@ -63,11 +64,36 @@ def panel(ax, n, dump, preds, title):
     ax.tick_params(labelsize=7)
 
 
+BM = _mod("basemap")
+to_lonlat = BM.to_lonlat
+
+
+def panel_map(ax, n, dump, preds, meta, title):
+    """Observed track, predictions and ground truth in lon/lat on an OpenStreetMap background."""
+    h, g = dump["hist"][n, :, :2], dump["gt"][n]
+    H = to_lonlat(h, meta); G = to_lonlat(np.vstack([h[-1:], g]), meta)
+    P = {lab: (to_lonlat(np.vstack([h[-1:], p]), meta), c) for lab, (p, c) in preds.items()}
+    allxy = np.vstack([h, g] + [p for p, _ in preds.values()])
+    c = (allxy.min(0) + allxy.max(0)) / 2; half = (allxy.max(0) - allxy.min(0)).max() / 2 * 1.18 + 1.0
+    z = BM.geo_axes(ax, meta, c, half, fontsize=10)
+    ax.plot(*H.T, "-", color="k", lw=1.2, marker="s", ms=3.2, mfc="white", mec="k", mew=0.8,
+            label="Observed", zorder=4)
+    for lab, (q, c) in P.items():
+        rig = "RIGS" in lab
+        ax.plot(*q.T, "-", color=c, lw=2.4 if rig else 1.5, marker="o", ms=3.2 if rig else 2.2,
+                label=lab, zorder=3 if rig else 2)
+    ax.plot(*G.T, "--", color="k", lw=1.8, label="Ground truth", zorder=5)
+    ax.set_title(title, fontsize=13)
+    return z
+
+
 def fig_traj_compare(runs, out):
-    fig, axes = plt.subplots(1, 5, figsize=(17, 3.8))
+    fig, axs = plt.subplots(2, 3, figsize=(13.5, 9.8))
+    axes = axs.ravel()
     rows, info = [], {}
     for ax, ds, lt in zip(axes, DATASETS, "abcde"):
         ref = dump_of(runs, ds, "cv")
+        meta = json.load(open(os.path.join(DATA_ROOT, ds, "meta.json")))
         n, deg = F.select_case(ref)
         preds = {}
         for m in F.METHODS + ["rigs"]:
@@ -78,17 +104,24 @@ def fig_traj_compare(runs, out):
             assert np.allclose(d["gt"][n], ref["gt"][n]), f"dump rows are not aligned: {ds}/{name}"
             p = d["pred"][n, 0]
             preds[MODEL_LABELS[m]] = (p, F.COLORS[m])
-            for t, q in enumerate(p):
-                rows.append((ds, m, t + 1, *q))
-        panel(ax, n, ref, preds, f"({lt}) {ds} (course change {deg:.0f}°)")
-        for t, q in enumerate(ref["gt"][n]):
-            rows.append((ds, "ground_truth", t + 1, *q))
-        info[ds] = dict(agent=n, course_change_deg=round(deg, 1),
+            for t, (q, ll) in enumerate(zip(p, to_lonlat(p, meta))):
+                rows.append((ds, m, t + 1, *q, *ll))
+        z = panel_map(ax, n, ref, preds, meta, f"({lt}) {ds} (course change {deg:.0f}°)")
+        for t, (q, ll) in enumerate(zip(ref["gt"][n], to_lonlat(ref["gt"][n], meta))):
+            rows.append((ds, "ground_truth", t + 1, *q, *ll))
+        for t, (q, ll) in enumerate(zip(ref["hist"][n, :, :2], to_lonlat(ref["hist"][n, :, :2], meta))):
+            rows.append((ds, "observed", t - 19, *q, *ll))
+        info[ds] = dict(agent=n, course_change_deg=round(deg, 1), osm_zoom=z,
                         ade={k: round(float(np.linalg.norm(v[0] - ref["gt"][n], axis=-1).mean()), 2) for k, v in preds.items()})
-    axes[0].legend(fontsize=6.5, loc="best")
-    fig.tight_layout(); fig.savefig(os.path.join(out, "traj_compare.pdf"), bbox_inches="tight"); plt.close(fig)
+    hs, ls = axes[0].get_legend_handles_labels()
+    axes[5].axis("off")
+    axes[5].legend(hs, ls, loc="center", fontsize=12, frameon=True, ncol=1, title="Legend", title_fontsize=12)
+    axes[5].text(0.5, 0.06, "Map data © OpenStreetMap contributors", ha="center", fontsize=10,
+                 transform=axes[5].transAxes)
+    fig.tight_layout(); fig.savefig(os.path.join(out, "traj_compare.pdf"), bbox_inches="tight", dpi=300)
+    fig.savefig(os.path.join(out, "traj_compare.png"), bbox_inches="tight", dpi=110); plt.close(fig)
     np.savetxt("results/plot_data/traj_compare.csv", np.array(rows, dtype=object), fmt="%s", delimiter=",",
-               header="dataset,model,step,x_m,y_m", comments="")
+               header="dataset,model,step,x_m,y_m,lon,lat", comments="")
     return info
 
 
@@ -141,21 +174,27 @@ def fig_ablation(runs, out):
     ratios = {"ground truth": MF.gt_ratio(g, h, L, B)[ia, ib]}
     for lab, (p, _) in preds.items():
         ratios[lab] = MF.gt_ratio(p, h, L, B)[ia, ib]
-    o = h[ia, -1, :2]
-    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10.4, 4.4), gridspec_kw=dict(width_ratios=[1.4, 1]))
-    for k, (row, role) in enumerate(((ia, "receiver"), (ib, "sender"))):
-        ax.plot(*(h[row, :, :2] - o).T, "k-", lw=2, label="observed" if k == 0 else None)
-        ax.plot(*(np.vstack([h[row, -1:, :2], g[row]]) - o).T, "k:", lw=2, label="ground truth" if k == 0 else None)
-        for lab, (p, c) in preds.items():
-            ax.plot(*(np.vstack([h[row, -1:, :2], p[row]]) - o).T, "--", color=c, lw=1.4 if k == 0 else 0.9,
-                    label=lab if k == 0 else None)
-        ax.text(*(h[row, -6, :2] - o), f"V{row + 1} ({role})", fontsize=8)
+    meta = json.load(open(os.path.join(DATA_ROOT, ds, "meta.json")))
+    ll = lambda xy: to_lonlat(xy, meta).T                                        # noqa: E731
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(11.6, 5.2), gridspec_kw=dict(width_ratios=[1.25, 1]))
     pts = np.vstack([h[[ia, ib], -6:, :2].reshape(-1, 2), g[[ia, ib]].reshape(-1, 2)] +   # zoom on the horizon
-                    [p[[ia, ib]].reshape(-1, 2) for p, _ in preds.values()]) - o              # (last 30 s observed)
-    lo, hi = pts.min(0), pts.max(0); c0, half = (lo + hi) / 2, (hi - lo).max() / 2 * 1.1
-    ax.set_xlim(c0[0] - half, c0[0] + half); ax.set_ylim(c0[1] - half, c0[1] + half)
-    ax.set_aspect("equal", adjustable="box"); ax.set_xlabel("East (m)"); ax.set_ylabel("North (m)")
-    ax.set_title(f"{ds}: receiver V{ia + 1}, sender V{ib + 1} (thin: sender)", fontsize=9); ax.legend(fontsize=6.5, loc="best")
+                    [p[[ia, ib]].reshape(-1, 2) for p, _ in preds.values()])                # (last 30 s observed)
+    lo, hi = pts.min(0), pts.max(0); c0, half = (lo + hi) / 2, (hi - lo).max() / 2 * 1.15
+    zoom = BM.geo_axes(ax, meta, c0, half, fontsize=9, scalebar_loc="upper right")
+    for k, (row, role) in enumerate(((ia, "receiver"), (ib, "sender"))):
+        ax.plot(*ll(h[row, :, :2]), "k-", lw=2, marker="s", ms=3, mfc="white", mew=0.8,
+                label="observed" if k == 0 else None, zorder=4)
+        ax.plot(*ll(np.vstack([h[row, -1:, :2], g[row]])), "k:", lw=2.2, label="ground truth" if k == 0 else None,
+                zorder=5)
+        for lab, (p, c) in preds.items():
+            ax.plot(*ll(np.vstack([h[row, -1:, :2], p[row]])), "--", color=c, lw=1.8 if k == 0 else 1.1,
+                    label=lab if k == 0 else None, zorder=3)
+        ax.text(*ll(h[row, -6, :2]), f" V{row + 1} ({role})", fontsize=9, zorder=6, clip_on=True,
+                bbox=dict(fc="white", ec="none", alpha=0.7, pad=1))
+    ax.set_title(f"{ds}: receiver V{ia + 1}, sender V{ib + 1} (thin: sender)", fontsize=10)
+    ax.legend(fontsize=7.5, loc="lower left", bbox_to_anchor=(0.0, 0.05), framealpha=0.9)
+    ax.text(0.01, 0.01, "Map data © OpenStreetMap contributors", transform=ax.transAxes, fontsize=6.5,
+            va="bottom", ha="left", bbox=dict(fc="white", ec="none", alpha=0.7, pad=1), zorder=7)
     tt = np.arange(1, g.shape[1] + 1) * 5.0
     ax2.plot(tt, ratios["ground truth"], "k:", lw=2, label="ground truth")
     for lab, (_, c) in preds.items():
@@ -163,10 +202,12 @@ def fig_ablation(runs, out):
     ax2.axhline(1.0, color="0.4", lw=0.8); ax2.text(tt[0], 1.02, "QSD boundary", fontsize=7, color="0.4", va="bottom")
     ax2.set_xlabel("prediction time (s)"); ax2.set_ylabel(f"$d / d^{{\\mathrm{{safe}}}}$ (receiver V{ia + 1})")
     ax2.set_title("separation relative to the receiver's QSD", fontsize=9)
-    fig.tight_layout(); fig.savefig(os.path.join(out, "ablation_vis.pdf"), bbox_inches="tight"); plt.close(fig)
+    ax2.tick_params(labelsize=9)
+    fig.tight_layout(); fig.savefig(os.path.join(out, "ablation_vis.pdf"), bbox_inches="tight", dpi=300)
+    fig.savefig(os.path.join(out, "ablation_vis.png"), bbox_inches="tight", dpi=110); plt.close(fig)
     np.savetxt("results/plot_data/ablation_vis.csv", np.column_stack([tt] + [ratios[k] for k in ratios]), delimiter=",",
                header="t_s," + ",".join(k.replace(",", ";") for k in ratios), comments="")
-    return dict(case, receiver_V=ia + 1, sender_V=ib + 1, M=len(idx),
+    return dict(case, receiver_V=ia + 1, sender_V=ib + 1, M=len(idx), osm_zoom=zoom,
                 sog_kn=[round(float(np.linalg.norm(h[r_, -1, 2:]) / KN), 1) for r_ in (ia, ib)],
                 L_B_recv=[float(L[ia]), float(B[ia])],
                 min_ratio={k: round(float(v.min()), 3) for k, v in ratios.items()},
